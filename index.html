@@ -108,7 +108,7 @@
   .tn{border:none;background:transparent;color:var(--ink-soft);font-family:inherit;font-size:13px;letter-spacing:.08em;padding:7px 18px;border-radius:16px;cursor:pointer;transition:.18s}
   .tn.active{background:var(--panel);color:var(--ink);box-shadow:var(--shadow)}
   .tn:not(.active):hover{color:var(--ink)}
-  #taskArea,#journal,#trends{animation:fadeIn .3s ease}
+  #taskArea{animation:fadeIn .3s ease}
   @keyframes fadeIn{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:none}}
 
   /* 日記 */
@@ -329,12 +329,6 @@
     <div class="date-line" id="dateLine"></div>
   </header>
 
-  <div class="topnav" id="topNav">
-    <button class="tn active" data-mode="tasks">タスク</button>
-    <button class="tn" data-mode="journal">日記</button>
-    <button class="tn" data-mode="trends">傾向</button>
-  </div>
-
   <div id="taskArea">
   <div class="listbar" id="listBar"></div>
 
@@ -379,8 +373,6 @@
   <div id="listArea"></div>
   </div><!-- /taskArea -->
 
-  <div id="journal" style="display:none"></div>
-  <div id="trends" style="display:none"></div>
 </div>
 </div>
 
@@ -432,9 +424,6 @@
   const $ = s => document.querySelector(s);
   let tasks = [], filter = "active", currentUser = null, channel = null, wired = false;
   let lists = [], currentListId = null, searchQuery = "", viewMode = "list";
-  let appMode = "tasks", journalDate = null, journalEntries = [], journalView = "write", insights = [];
-  let selfPortrait = null, selfBusy = false;
-  const jCal = { y:null, m:null };
   const calView = { y:null, m:null, sel:null };
   const timers = {};
 
@@ -714,302 +703,6 @@
     ]);
   }
 
-  /* ---------- 日記 ---------- */
-  function ymd(d){ return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }
-  function parseYmd(s){ const a=s.split("-").map(Number); return new Date(a[0],a[1]-1,a[2]); }
-  const WDN=["日","月","火","水","木","金","土"];
-  function entryFor(ds){ return journalEntries.find(e=>e.entry_date===ds); }
-  async function fetchJournal(){ const { data }=await client.from("journal_entries").select("*").eq("user_id",currentUser.id).order("entry_date",{ascending:false}); journalEntries=data||[]; }
-  async function persistJournal(silent){
-    const ta=$("#jBody"); if(!ta) return;
-    const body=ta.value, ds=ymd(journalDate);
-    if(body.trim()===""){ await client.from("journal_entries").delete().eq("user_id",currentUser.id).eq("entry_date",ds); }
-    else { await client.from("journal_entries").upsert({ user_id:currentUser.id, entry_date:ds, body, updated_at:new Date().toISOString() }, { onConflict:"user_id,entry_date" }); }
-    await fetchJournal(); if(!silent) toast("保存しました");
-  }
-  async function openJournal(){ if(!journalDate) journalDate=new Date(); await fetchJournal(); renderJournal(); }
-  function renderJournal(){
-    const j=$("#journal"); j.innerHTML="";
-    const tg=document.createElement("div"); tg.className="viewtoggle"; tg.style.marginBottom="16px";
-    [["write","書く"],["chat","対話"],["calendar","カレンダー"]].forEach(([v,lb])=>{
-      const b=document.createElement("button"); b.className="vt"+(journalView===v?" active":""); b.textContent=lb;
-      b.onclick=async()=>{ if(journalView==="write" && v!=="write") await persistJournal(true); if(v==="calendar"){ jCal.y=journalDate.getFullYear(); jCal.m=journalDate.getMonth(); } if(v==="chat"){ await fetchChat(); } journalView=v; renderJournal(); };
-      tg.appendChild(b);
-    });
-    j.appendChild(tg);
-    if(journalView==="calendar"){ renderJournalCalendar(j); return; }
-    if(journalView==="chat"){ renderChat(j); return; }
-    const head=document.createElement("div"); head.className="j-head";
-    const label=journalDate.getFullYear()+"年"+(journalDate.getMonth()+1)+"月"+journalDate.getDate()+"日（"+WDN[journalDate.getDay()]+"）";
-    head.innerHTML='<button id="jPrev" aria-label="前の日">‹</button><div class="d">'+label+'</div><button id="jNext" aria-label="次の日">›</button><button class="j-today" id="jToday">今日</button>';
-    j.appendChild(head);
-    const ta=document.createElement("textarea"); ta.className="j-body"; ta.id="jBody"; ta.placeholder="今日のできごと、思ったことを書く…";
-    const ex=entryFor(ymd(journalDate)); ta.value=ex?ex.body:"";
-    j.appendChild(ta);
-    const sr=document.createElement("div"); sr.className="j-saverow"; sr.innerHTML='<button class="j-save" id="jSave">保存</button>'; j.appendChild(sr);
-    const aiBtn=document.createElement("button"); aiBtn.className="j-ai"; aiBtn.textContent="AIでふりかえり"; aiBtn.onclick=analyzeJournal; j.appendChild(aiBtn);
-    if(journalEntries.length){
-      const rec=document.createElement("div"); rec.className="j-recent"; rec.innerHTML='<div class="lbl">これまでの記録</div>';
-      journalEntries.slice(0,30).forEach(e=>{
-        const d=parseYmd(e.entry_date);
-        const btn=document.createElement("button"); btn.className="j-entry";
-        btn.innerHTML='<div class="ed">'+(d.getMonth()+1)+"月"+d.getDate()+"日（"+WDN[d.getDay()]+"）"+'</div><div class="es"></div>';
-        btn.querySelector(".es").textContent=e.body.replace(/\s+/g," ").slice(0,40);
-        btn.onclick=async()=>{ await persistJournal(true); journalDate=parseYmd(e.entry_date); renderJournal(); };
-        rec.appendChild(btn);
-      });
-      j.appendChild(rec);
-    }
-    $("#jPrev").onclick=async()=>{ await persistJournal(true); journalDate=new Date(journalDate.getFullYear(),journalDate.getMonth(),journalDate.getDate()-1); renderJournal(); };
-    $("#jNext").onclick=async()=>{ await persistJournal(true); journalDate=new Date(journalDate.getFullYear(),journalDate.getMonth(),journalDate.getDate()+1); renderJournal(); };
-    $("#jToday").onclick=async()=>{ await persistJournal(true); journalDate=new Date(); renderJournal(); };
-    $("#jSave").onclick=async()=>{ await persistJournal(false); renderJournal(); };
-  }
-  /* ---------- 日記：対話（内省） ---------- */
-  let chatMsgs=[], chatBusy=false;
-  async function fetchChat(){
-    const { data }=await client.from("journal_chats").select("*").eq("user_id",currentUser.id).eq("entry_date",ymd(journalDate)).order("created_at",{ascending:true});
-    chatMsgs=(data||[]).map(m=>({role:m.role,content:m.content}));
-  }
-  function chatBubble(role,content){ const d=document.createElement("div"); d.className="chat-bub "+(role==="user"?"me":"ai"); d.textContent=content; return d; }
-  function renderChat(j){
-    const lbl=document.createElement("div"); lbl.className="cal-daylabel";
-    lbl.textContent=(journalDate.getMonth()+1)+"月"+journalDate.getDate()+"日（"+WDN[journalDate.getDay()]+"）の対話";
-    j.appendChild(lbl);
-    const thread=document.createElement("div"); thread.className="chat-thread"; thread.id="chatThread";
-    if(chatMsgs.length===0){
-      const intro=document.createElement("div"); intro.className="chat-intro";
-      intro.textContent="今日をふりかえって、AIとやさしく対話できます。まずはAIから、そっと問いかけてもらいましょう。";
-      thread.appendChild(intro);
-    } else {
-      chatMsgs.forEach(m=>thread.appendChild(chatBubble(m.role,m.content)));
-    }
-    j.appendChild(thread);
-    const row=document.createElement("div"); row.className="chat-row";
-    if(chatMsgs.length===0){
-      const start=document.createElement("button"); start.className="chat-start"; start.textContent=chatBusy?"考え中…":"AIと対話をはじめる"; start.disabled=chatBusy; start.onclick=()=>sendChat(null);
-      row.appendChild(start);
-    } else {
-      const inp=document.createElement("input"); inp.id="chatInput"; inp.placeholder="返信を書く…"; inp.autocomplete="off"; inp.disabled=chatBusy;
-      const send=document.createElement("button"); send.textContent="送信"; send.disabled=chatBusy;
-      send.onclick=()=>{ const t=inp.value.trim(); if(t){ inp.value=""; sendChat(t); } };
-      inp.addEventListener("keydown",e=>{ if(e.key==="Enter") send.click(); });
-      row.appendChild(inp); row.appendChild(send);
-    }
-    j.appendChild(row);
-    const th=$("#chatThread"); if(th) th.scrollTop=th.scrollHeight;
-    setTimeout(()=>{ const i=$("#chatInput"); if(i && !chatBusy) i.focus(); },50);
-  }
-  async function sendChat(userText){
-    if(chatBusy) return; chatBusy=true;
-    if(userText){
-      chatMsgs.push({role:"user",content:userText});
-      try{ await client.from("journal_chats").insert({ entry_date:ymd(journalDate), role:"user", content:userText }); }catch(_){}
-    }
-    renderJournal();
-    const th=$("#chatThread"); if(th){ const b=document.createElement("div"); b.className="chat-bub ai thinking"; b.textContent="考え中…"; th.appendChild(b); th.scrollTop=th.scrollHeight; }
-    let ok=false;
-    try{
-      const entry=entryFor(ymd(journalDate)); const entryText=entry?entry.body:"";
-      let memory="";
-      try{ const { data:iv }=await client.from("journal_insights").select("created_at,summary,themes,mood").eq("user_id",currentUser.id).order("created_at",{ascending:false}).limit(3); memory=(iv||[]).map(i=>((i.created_at||"").slice(0,10)+"：気分"+(i.mood??"-")+" "+(i.summary||"")+"（"+((i.themes||[]).join("、"))+"）")).join(" / "); }catch(_){}
-      const { data, error }=await client.functions.invoke("analyze-journal", { body:{ mode:"chat", date:ymd(journalDate), entryText, memory, history:chatMsgs.map(m=>({role:m.role,content:m.content})) } });
-      if(!error && data && data.text){
-        chatMsgs.push({role:"assistant",content:data.text});
-        try{ await client.from("journal_chats").insert({ entry_date:ymd(journalDate), role:"assistant", content:data.text }); }catch(_){}
-        ok=true;
-      }
-    }catch(e){}
-    chatBusy=false; renderJournal();
-    if(!ok) toast("うまく応答できませんでした。少し時間をおいて試してください。");
-  }
-
-  function renderJournalCalendar(j){
-    const now=new Date();
-    if(jCal.y===null){ jCal.y=journalDate.getFullYear(); jCal.m=journalDate.getMonth(); }
-    const y=jCal.y, m=jCal.m;
-    const head=document.createElement("div"); head.className="cal-head";
-    head.innerHTML='<button id="jcPrev" aria-label="前の月">‹</button><div class="m">'+y+'年'+(m+1)+'月</div><button id="jcNext" aria-label="次の月">›</button>';
-    j.appendChild(head);
-    const grid=document.createElement("div"); grid.className="cal-grid";
-    WDN.forEach(w=>{ const c=document.createElement("div"); c.className="cal-wd"; c.textContent=w; grid.appendChild(c); });
-    const startWd=new Date(y,m,1).getDay(), dim=new Date(y,m+1,0).getDate();
-    for(let i=0;i<startWd;i++){ const c=document.createElement("div"); c.className="cal-day blank"; grid.appendChild(c); }
-    for(let d=1; d<=dim; d++){
-      const dateObj=new Date(y,m,d), ds=ymd(dateObj);
-      const c=document.createElement("div"); c.className="cal-day";
-      if(sameDay(dateObj,now)) c.classList.add("today");
-      if(sameDay(dateObj,journalDate)) c.classList.add("sel");
-      const dot = entryFor(ds) || anyTaskOnDate(dateObj);
-      c.innerHTML='<span>'+d+'</span>'+(dot?'<span class="dot"></span>':'');
-      c.onclick=()=>{ journalDate=dateObj; journalView="write"; renderJournal(); };
-      grid.appendChild(c);
-    }
-    j.appendChild(grid);
-    const hint=document.createElement("div"); hint.className="cal-daylabel"; hint.style.marginTop="16px"; hint.style.textAlign="center";
-    hint.textContent="ドットの日に記録があります。日付を選ぶと開きます。";
-    j.appendChild(hint);
-    $("#jcPrev").onclick=()=>{ jCal.m--; if(jCal.m<0){ jCal.m=11; jCal.y--; } renderJournal(); };
-    $("#jcNext").onclick=()=>{ jCal.m++; if(jCal.m>11){ jCal.m=0; jCal.y++; } renderJournal(); };
-  }
-  async function analyzeJournal(){
-    if(!journalEntries || journalEntries.length<2){ toast("もう少し書きためてから試してみてください"); return; }
-    await persistJournal(true); // 直近の入力も反映
-    const m=modalOpen("AIでふりかえり");
-    const out=document.createElement("div"); out.id="aiOut"; out.textContent="分析中… 少しお待ちください。"; m.content.appendChild(out);
-    const note=document.createElement("div"); note.id="aiNote"; note.textContent="※ AIによる参考です。分析のあいだ、日記の本文が一時的にAIへ送られます。"; m.content.appendChild(note);
-    addActions(m.actions,[{label:"閉じる",cls:"ghost",on:closeModal}]);
-    const entries=journalEntries.slice(0,40).map(e=>({ date:e.entry_date, body:e.body }));
-    // 対話と過去の傾向も合わせて渡す（伴走者として統合分析）
-    let chats=[], prior=[];
-    try{ const { data }=await client.from("journal_chats").select("entry_date,role,content").eq("user_id",currentUser.id).order("created_at",{ascending:false}).limit(40); chats=(data||[]).reverse().map(m=>({date:m.entry_date, role:m.role, content:m.content})); }catch(_){}
-    try{ const { data }=await client.from("journal_insights").select("created_at,mood,themes,summary").eq("user_id",currentUser.id).order("created_at",{ascending:false}).limit(6); prior=(data||[]).reverse().map(i=>({date:(i.created_at||"").slice(0,10), mood:i.mood, themes:i.themes, summary:i.summary})); }catch(_){}
-    try{
-      const { data, error } = await client.functions.invoke("analyze-journal", { body:{ entries, chats, priorInsights:prior } });
-      const el=$("#aiOut"); if(!el) return;
-      if(error){ el.textContent="呼び出しエラー：\n"+(error.message||JSON.stringify(error)); return; }
-      if(data && data.error==="no_key"){ el.textContent="AIキーが設定されていません（GEMINI_API_KEY）。"; return; }
-      if(data && data.error==="few"){ el.textContent="もう少し日記を書きためてから試してみてください。"; return; }
-      if(!data || data.error || !data.text){ el.textContent="分析できませんでした（診断用の詳細）：\n"+JSON.stringify(data, null, 2); return; }
-      el.textContent=data.text;
-      // 傾向タブ用に結果を記録（気分・話題・まとめがあれば）
-      if(typeof data.mood==="number" || data.summary || (data.themes && data.themes.length)){
-        const ds=entries.map(e=>e.date).sort();
-        try{ await client.from("journal_insights").insert({
-          from_date: ds[0]||null, to_date: ds[ds.length-1]||null,
-          mood: (typeof data.mood==="number")?data.mood:null,
-          themes: (data.themes&&data.themes.length)?data.themes.slice(0,5):null,
-          summary: data.summary||null, entry_count: entries.length
-        }); }catch(_){}
-      }
-    }catch(e){ const el=$("#aiOut"); if(el) el.textContent="通信に失敗しました。少し時間をおいて試してください。"; }
-  }
-  async function switchMode(mode){
-    if(appMode==="journal" && mode!=="journal") await persistJournal(true);
-    appMode=mode;
-    document.querySelectorAll(".tn").forEach(x=>x.classList.toggle("active", x.dataset.mode===mode));
-    $("#taskArea").style.display = mode==="tasks"?"":"none";
-    $("#journal").style.display = mode==="journal"?"":"none";
-    $("#trends").style.display = mode==="trends"?"":"none";
-    if(mode==="journal") openJournal();
-    if(mode==="trends") openTrends();
-  }
-
-  /* ---------- 傾向タブ ---------- */
-  async function fetchInsights(){ const { data }=await client.from("journal_insights").select("*").eq("user_id",currentUser.id).order("created_at",{ascending:true}); insights=data||[]; }
-  async function fetchSelfPortrait(){
-    try{ const { data }=await client.from("self_portraits").select("*").eq("user_id",currentUser.id).order("created_at",{ascending:false}).limit(1); selfPortrait=(data&&data[0])||null; }catch(_){ selfPortrait=null; }
-  }
-  async function openTrends(){ const c=$("#trends"); c.innerHTML='<div class="loading">読み込み中…</div>'; await Promise.all([fetchInsights(), fetchSelfPortrait()]); renderTrends(); }
-
-  function fillChips(host, cls, arr){
-    const box=host.querySelector("."+cls); if(!box) return;
-    (arr||[]).forEach(t=>{ const s=document.createElement("span"); s.className="sp-chip"; s.textContent=t; box.appendChild(s); });
-  }
-  function renderSelfPanel(c){
-    const p=selfPortrait;
-    const sec=document.createElement("section"); sec.className="sp-card";
-    const hasData=(insights.length>0)||selfBusy;
-    if(!p){
-      sec.innerHTML='<div class="sp-head"><span class="sp-ttl">あなたという人</span></div>'
-        +'<p class="sp-empty">日記や対話を重ねると、あなたの価値観・強み・意識するとよいことを、AIがそっとまとめます。</p>'
-        +'<button class="sp-btn" id="spRun"'+(selfBusy?' disabled':'')+'>'+(selfBusy?'分析中…':'自己分析する')+'</button>';
-      c.appendChild(sec);
-      const b=sec.querySelector("#spRun"); if(b) b.onclick=runSelfAnalysis;
-      return;
-    }
-    const d=new Date(p.created_at);
-    sec.innerHTML=''
-      +'<div class="sp-head"><span class="sp-ttl">あなたという人</span>'
-      +'<span class="sp-when">'+(d.getMonth()+1)+'月'+d.getDate()+'日 更新</span></div>'
-      +'<p class="sp-portrait"></p>'
-      +'<div class="sp-grid">'
-      +'  <div class="sp-block"><div class="sp-blbl">大切にしていること</div><div class="sp-chips vv"></div></div>'
-      +'  <div class="sp-block"><div class="sp-blbl">あなたの強み</div><div class="sp-chips ss"></div></div>'
-      +'  <div class="sp-block"><div class="sp-blbl">意識するとラクになること</div><div class="sp-chips ww"></div></div>'
-      +'</div>'
-      +'<div class="sp-focus"><div class="sp-flbl">これから意識するとよいこと</div><p class="sp-ftext"></p></div>'
-      +'<button class="sp-btn ghost" id="spRun"'+(selfBusy?' disabled':'')+'>'+(selfBusy?'分析中…':'自己分析を更新する')+'</button>';
-    c.appendChild(sec);
-    sec.querySelector(".sp-portrait").textContent=p.portrait||"";
-    fillChips(sec, "vv", p.core_values);
-    fillChips(sec, "ss", p.strengths);
-    fillChips(sec, "ww", p.watch);
-    const ft=sec.querySelector(".sp-ftext"); if(ft) ft.textContent=p.focus||"";
-    // 空グループは隠す
-    sec.querySelectorAll(".sp-block").forEach(bl=>{ if(!bl.querySelector(".sp-chip")) bl.style.display="none"; });
-    if(!(p.focus||"").trim()) sec.querySelector(".sp-focus").style.display="none";
-    const b=sec.querySelector("#spRun"); if(b) b.onclick=runSelfAnalysis;
-  }
-  async function runSelfAnalysis(){
-    if(selfBusy) return;
-    selfBusy=true; renderTrends();
-    try{
-      const { data, error }=await client.functions.invoke("analyze-journal", { body:{ mode:"persona" } });
-      if(error){ toast("分析できませんでした。少し時間をおいて試してください。"); }
-      else if(data && data.error==="few"){ toast("もう少し日記を書きためてから試してみてください。"); }
-      else if(data && data.error){ toast("うまくまとめられませんでした。もう一度試してください。"); }
-      else if(data && data.portrait){ await fetchSelfPortrait(); toast("自己分析を更新しました"); }
-      else { toast("うまくまとめられませんでした。"); }
-    }catch(e){ toast("通信に失敗しました。"); }
-    selfBusy=false; renderTrends();
-  }
-
-  function renderTrends(){
-    const c=$("#trends"); c.innerHTML="";
-    // 自己分析パネルは常に最上部（材料がなくても案内を出す）
-    renderSelfPanel(c);
-    if(!insights.length){
-      const e=document.createElement("div"); e.className="empty"; e.style.padding="40px 20px 24px";
-      e.innerHTML='<span class="mark">◦</span>日記タブで「AIでふりかえり」を押すと、<br>ここに気分や話題の移り変わりが記録されていきます。';
-      c.appendChild(e);
-      return;
-    }
-    // 気分の推移
-    const moodItems=insights.filter(i=>typeof i.mood==="number");
-    if(moodItems.length){
-      const sec=document.createElement("div"); sec.className="tr-sec";
-      sec.innerHTML='<div class="tr-lbl">気分の推移（1〜5）</div>';
-      const chart=document.createElement("div"); chart.className="tr-bars";
-      moodItems.slice(-14).forEach(i=>{
-        const d=new Date(i.created_at);
-        const col=document.createElement("div"); col.className="tr-col";
-        const wrap=document.createElement("div"); wrap.className="tr-barwrap";
-        const bar=document.createElement("div"); bar.className="tr-bar"; bar.style.height=(Math.max(1,Math.min(5,i.mood))/5*104)+"px"; wrap.appendChild(bar);
-        const cap=document.createElement("div"); cap.className="tr-cap"; cap.textContent=(d.getMonth()+1)+"/"+d.getDate();
-        col.appendChild(wrap); col.appendChild(cap); chart.appendChild(col);
-      });
-      sec.appendChild(chart); c.appendChild(sec);
-    }
-    // よく出る話題
-    const freq={};
-    insights.forEach(i=>(i.themes||[]).forEach(t=>{ const k=String(t).trim(); if(k) freq[k]=(freq[k]||0)+1; }));
-    const themes=Object.entries(freq).sort((a,b)=>b[1]-a[1]).slice(0,8);
-    if(themes.length){
-      const sec=document.createElement("div"); sec.className="tr-sec";
-      sec.innerHTML='<div class="tr-lbl">よく出る話題</div>';
-      const max=themes[0][1];
-      themes.forEach(([name,ct])=>{
-        const row=document.createElement("div"); row.className="tr-th";
-        row.innerHTML='<div class="tr-thname"></div><div class="tr-thbarwrap"><div class="tr-thbar" style="width:'+(ct/max*100)+'%"></div></div><div class="tr-thct">'+ct+'</div>';
-        row.querySelector(".tr-thname").textContent=name; sec.appendChild(row);
-      });
-      c.appendChild(sec);
-    }
-    // ふりかえりの記録
-    const sec=document.createElement("div"); sec.className="tr-sec";
-    sec.innerHTML='<div class="tr-lbl">ふりかえりの記録</div>';
-    insights.slice().reverse().forEach(i=>{
-      const d=new Date(i.created_at);
-      const item=document.createElement("div"); item.className="tr-item";
-      const mood=(typeof i.mood==="number")?"　気分 "+i.mood+"/5":"";
-      item.innerHTML='<div class="tr-idate">'+(d.getMonth()+1)+"月"+d.getDate()+"日"+mood+'</div><div class="tr-isum"></div>';
-      item.querySelector(".tr-isum").textContent=i.summary||"（まとめなし）";
-      sec.appendChild(item);
-    });
-    c.appendChild(sec);
-  }
-
   /* ---------- タスク詳細（コメント／ピン／アーカイブ／削除） ---------- */
   async function loadComments(id){
     const el=$("#cList"); if(!el) return;
@@ -1050,6 +743,42 @@
     m.content.appendChild(wrap);
     addActions(m.actions,[{label:"閉じる",cls:"ghost",on:closeModal}]);
   }
+  function toLocalInput(iso){ if(!iso) return ""; const d=new Date(iso); const p=n=>String(n).padStart(2,"0"); return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate())+"T"+p(d.getHours())+":"+p(d.getMinutes()); }
+  function uiEditTask(id){
+    const t=tasks.find(x=>x.id===id); if(!t) return;
+    const m=modalOpen("タスクを編集");
+    const wrap=document.createElement("div");
+    wrap.innerHTML=
+      '<div class="qc-lab">タイトル</div>'+
+      '<input id="etTitle" type="text" autocomplete="off" placeholder="やること">'+
+      '<div class="qc-lab" style="margin-top:10px">リマインド日時</div>'+
+      '<input id="etDue" type="datetime-local">'+
+      '<div class="qc-lab" style="margin-top:10px">繰り返し</div>'+
+      '<select id="etRep">'+
+      '<option value="">なし</option><option value="daily">毎日</option><option value="weekdays">平日だけ</option>'+
+      '<option value="weekly">毎週</option><option value="biweekly">隔週</option><option value="monthly">毎月</option>'+
+      '<option value="monthly-nth">毎月第◯曜</option>'+
+      '</select>'+
+      '<button class="menu-item" id="etClearDue" style="text-align:center;margin-top:8px">リマインドを消す</button>';
+    m.content.appendChild(wrap);
+    $("#etTitle").value=t.title||"";
+    $("#etDue").value=toLocalInput(t.due);
+    $("#etRep").value=t.repeat||"";
+    $("#etClearDue").onclick=()=>{ $("#etDue").value=""; };
+    addActions(m.actions,[
+      {label:"キャンセル",cls:"ghost",on:()=>openTaskDetail(id)},
+      {label:"保存",cls:"primary",on:async()=>{
+        const title=$("#etTitle").value.trim();
+        if(!title){ toast("タイトルを入力してください"); return; }
+        const dv=$("#etDue").value;
+        const due=dv? new Date(dv).toISOString() : null;
+        const repeat=$("#etRep").value || null;
+        const { error }=await client.from("tasks").update({ title, due, repeat, notify_count:0, last_notified:null }).eq("id",id);
+        if(error){ toast("保存できませんでした"); return; }
+        closeModal(); await fetchTasks(); toast("保存しました");
+      }}
+    ]);
+  }
   function openTaskDetail(id){
     const t=tasks.find(x=>x.id===id); if(!t) return;
     const m=modalOpen(t.title);
@@ -1068,6 +797,7 @@
 
     const menu=document.createElement("div"); menu.className="menu-list"; menu.style.marginTop="14px";
     const items=[
+      ["内容を編集", ()=>{ closeModal(); uiEditTask(id); }, false],
       [t.done?"未完了に戻す":"完了にする", async()=>{ closeModal(); await toggle(id); }, false],
       [t.pinned?"ピン留めを外す":"ピン留め", async()=>{ closeModal(); await client.from("tasks").update({pinned:!t.pinned}).eq("id",id); await fetchTasks(); }, false],
       [t.archived_at?"アーカイブから戻す":"アーカイブする", async()=>{ closeModal(); await client.from("tasks").update({archived_at: t.archived_at?null:new Date().toISOString()}).eq("id",id); await fetchTasks(); toast(t.archived_at?"戻しました":"アーカイブしました"); }, false],
@@ -1169,7 +899,6 @@
   function sameDay(a,b){ return a.getFullYear()===b.getFullYear() && a.getMonth()===b.getMonth() && a.getDate()===b.getDate(); }
   function tasksOnDate(d){ return tasks.filter(t=> t.list_id===currentListId && !t.archived_at && t.due && sameDay(new Date(t.due), d)); }
   function anyTaskOnDate(d){ return tasks.some(t=> !t.archived_at && t.due && sameDay(new Date(t.due), d)); }
-  function hasJournalOn(d){ return !!(journalEntries && journalEntries.some(e=>e.entry_date===ymd(d))); }
   function renderCalendar(area){
     const now=new Date();
     if(calView.y===null){ calView.y=now.getFullYear(); calView.m=now.getMonth(); calView.sel=new Date(now.getFullYear(),now.getMonth(),now.getDate()); }
@@ -1186,7 +915,7 @@
       const c=document.createElement("div"); c.className="cal-day";
       if(sameDay(dateObj, now)) c.classList.add("today");
       if(calView.sel && sameDay(dateObj, calView.sel)) c.classList.add("sel");
-      const dot = tasksOnDate(dateObj).length || hasJournalOn(dateObj);
+      const dot = tasksOnDate(dateObj).length;
       c.innerHTML='<span>'+d+'</span>'+(dot?'<span class="dot"></span>':'');
       c.onclick=()=>{ calView.sel=dateObj; render(); };
       grid.appendChild(c);
@@ -1289,7 +1018,6 @@
     setupVoice();
     $("#searchInput").addEventListener("input",()=>{ searchQuery=$("#searchInput").value; render(); });
     document.querySelectorAll(".vt").forEach(btn=>{ btn.onclick=()=>{ document.querySelectorAll(".vt").forEach(x=>x.classList.remove("active")); btn.classList.add("active"); viewMode=btn.dataset.view; render(); }; });
-    document.querySelectorAll(".tn").forEach(btn=>{ btn.onclick=()=>switchMode(btn.dataset.mode); });
     $("#modalBack").addEventListener("click",(e)=>{ if(e.target===$("#modalBack")) closeModal(); });
     setInterval(()=>{ render(); }, 60*1000);
     document.addEventListener("visibilitychange", ()=>{ if(!document.hidden){ fetchTasks(); } });
@@ -1341,7 +1069,7 @@
     wireApp();
     await fetchLists();
     const c=cacheGet(); if(c.length){ tasks=c; render(); }
-    fetchTasks(); subscribe(); fetchJournal();
+    fetchTasks(); subscribe();
     if(("Notification" in window) && Notification.permission==="granted") enablePush();
     processUrlActions();
   }
